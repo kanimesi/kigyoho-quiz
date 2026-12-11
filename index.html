@@ -650,6 +650,7 @@ $("btnShow").style.display = "";
 }
 
 // ===== 解答後の演出（正解/不正解バッジ＋カードの色味変更） =====
+var cpaBadgeTimer = null;
 function cpaShowBadge(g) {
 var badge = $("cpaBadge"), box = $("cardBox");
 box.classList.remove("cpa-correct", "cpa-wrong", "cpa-partial");
@@ -661,8 +662,11 @@ box.classList.add(cls);
 badge.textContent = txt;
 badge.className = "cpa-badge " + cls;
 badge.style.display = "";
+if (cpaBadgeTimer) { clearTimeout(cpaBadgeTimer); cpaBadgeTimer = null; }
+cpaBadgeTimer = setTimeout(function () { cpaBadgeTimer = null; cpaClearBadge(); }, 1200);
 }
 function cpaClearBadge() {
+if (cpaBadgeTimer) { clearTimeout(cpaBadgeTimer); cpaBadgeTimer = null; }
 var badge = $("cpaBadge"), box = $("cardBox");
 if (badge) badge.style.display = "none";
 if (box) box.classList.remove("cpa-correct", "cpa-wrong", "cpa-partial");
