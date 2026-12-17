@@ -31,6 +31,22 @@
   .sel-label:first-of-type { margin-top: 0; }
   select { width: 100%; padding: 9px; font-size: 14px; border: 1px solid #bdbdbd; border-radius: 6px;
            background: #ffffff; color: #212121; }
+  .scope-hint { font-size: 12px; color: #616161; margin: 0 0 8px; line-height: 1.6; }
+  .scope-group { margin-bottom: 12px; }
+  .scope-group-label { font-size: 12px; font-weight: bold; color: #616161; letter-spacing: .04em; margin: 0 0 6px; }
+  .scope-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .scope-chip { flex: 1 1 calc(50% - 3px); min-height: 44px; padding: 9px 10px; font-size: 13px; line-height: 1.5;
+                text-align: left; border: 1px solid #bdbdbd; border-radius: 8px; background: #ffffff; color: #212121;
+                cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .scope-chip.wide { flex-basis: 100%; }
+  .scope-chip .scope-check { display: inline-block; width: 1.2em; font-weight: bold; }
+  .scope-chip.selected { background: #ffd400; border-color: #f5c518; font-weight: bold;
+                         box-shadow: inset 0 0 0 1px #f5c518; }
+  .scope-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+                   font-size: 13px; font-weight: bold; margin-top: 2px; }
+  #btnClearScopes { padding: 6px 12px; font-size: 12px; background: #ffffff; color: #424242;
+                    border: 1px solid #bdbdbd; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  #btnStart:disabled { opacity: .45; cursor: default; }
   .seg { display: flex; flex-wrap: wrap; gap: 6px; }
   .seg-btn { flex: 1; padding: 8px 2px; font-size: 13px; border: 1px solid #bdbdbd; border-radius: 8px;
              background: #f5f5f5; color: #212121; cursor: pointer; }
@@ -111,8 +127,13 @@
 
 <div class="panel" id="homeView">
   <div class="field-label">範囲と問題数を選んでください</div>
-  <label class="sel-label" for="scopeSel">範囲</label>
-  <select id="scopeSel"></select>
+  <div class="sel-label" id="scopeLabelHead">範囲（複数選択できます）</div>
+  <p class="scope-hint">タップで選択／解除。選んだ範囲の問題をまとめて出題します（重なった問題は1回だけ）。</p>
+  <div id="scopeList" role="group" aria-labelledby="scopeLabelHead"></div>
+  <div class="scope-summary">
+    <span id="scopeSummary" aria-live="polite"></span>
+    <button id="btnClearScopes" type="button">選択をクリア</button>
+  </div>
   <label class="sel-label" for="countSel">問題数</label>
   <select id="countSel">
     <option value="10">10問</option>
@@ -460,14 +481,88 @@ SCOPES.forEach(function (g) { g.items.forEach(function (s) { if (s.value === v) 
 return found;
 }
 
+// ================= 範囲の複数選択 =================
+// 既存の範囲（SCOPES の各項目）をそのまま選択単位とし、複数選んだ場合は
+// 表示順に連結して、同一問題（keyOf が同じもの）は最初の1回だけ出題する。
+// 1つだけ選んだ場合は従来の単一選択と全く同じ順序・内容になる。
+var selectedScopes = {};
+function selectedScopeList() {
+var list = [];
+SCOPES.forEach(function (g) {
+g.items.forEach(function (s) { if (selectedScopes[s.value]) list.push(s);});
+});
+return list;
+}
+function combinedPool(list) {
+var seen = {}, pool = [];
+(list || selectedScopeList()).forEach(function (s) {
+s.pool().forEach(function (e) {
+var k = keyOf(e);
+if (k) { if (seen[k]) return; seen[k] = 1;}
+pool.push(e);
+});
+});
+return pool;
+}
+function updateScopeUI() {
+var btns = document.querySelectorAll(".scope-chip");
+for (var i = 0; i < btns.length; i++) {
+var on = !!selectedScopes[btns[i].getAttribute("data-scope")];
+btns[i].classList.toggle("selected", on);
+btns[i].setAttribute("aria-pressed", on ? "true" : "false");
+var chk = btns[i].querySelector(".scope-check");
+if (chk) chk.textContent = on ? "\u2713" : "";
+}
+var list = selectedScopeList();
+var n = list.length ? combinedPool(list).length : 0;
+$("scopeSummary").textContent = list.length
+? "選択中 " + list.length + "範囲・合計 " + n + "問"
+: "範囲を1つ以上選んでください";
+$("btnStart").disabled = !list.length;
+}
+function renderScopeList() {
+var host = $("scopeList");
+host.innerHTML = "";
+SCOPES.forEach(function (g) {
+var group = document.createElement("div");
+group.className = "scope-group";
+var head = document.createElement("div");
+head.className = "scope-group-label";
+head.textContent = g.group;
+group.appendChild(head);
+var chips = document.createElement("div");
+chips.className = "scope-chips";
+g.items.forEach(function (s) {
+var btn = document.createElement("button");
+btn.type = "button";
+btn.className = "scope-chip" + (s.label.length > 24 ? " wide" : "");
+btn.setAttribute("data-scope", s.value);
+btn.setAttribute("aria-pressed", "false");
+var chk = document.createElement("span");
+chk.className = "scope-check";
+chk.setAttribute("aria-hidden", "true");
+btn.appendChild(chk);
+btn.appendChild(document.createTextNode(s.label));
+btn.addEventListener("click", function () {
+if (selectedScopes[s.value]) delete selectedScopes[s.value];
+else selectedScopes[s.value] = 1;
+updateScopeUI();
+});
+chips.appendChild(btn);
+});
+group.appendChild(chips);
+host.appendChild(group);
+});
+}
+
 // ================= セッション =================
 var session = { queue: [], idx: 0, label: "", grading: false};
 var orderMode = "seq";
 
 function start() {
-var scope = scopeByValue($("scopeSel").value);
-if (!scope) return;
-var pool = scope.pool().filter(function (e) { return cpaPasses(keyOf(e));});
+var scopes = selectedScopeList();
+if (!scopes.length) return;
+var pool = combinedPool(scopes).filter(function (e) { return cpaPasses(keyOf(e));});
 var cnt = $("countSel").value;
 var queue;
 if (orderMode === "rand") {
@@ -478,8 +573,8 @@ queue = (cnt === "all")? pool.slice(): pool.slice(0, Number(cnt));
 }
 session.queue = queue;
 session.idx = 0;
-session.label = scope.label;
-$("scopeLabel").textContent = scope.label + "｜" + (orderMode === "rand"? "シャッフル": "順番通り");
+session.label = scopes.map(function (s) { return s.label;}).join(" ＋ ");
+$("scopeLabel").textContent = session.label + "｜" + (orderMode === "rand"? "シャッフル": "順番通り");
 $("homeView").hidden = true;
 $("quizView").hidden = false;
 renderCard();
@@ -720,15 +815,15 @@ $("btnNext").textContent = (session.idx >= session.queue.length - 1)? "ホーム
 // ================= 初期化 =================
 function init() {
 buildScopes();
-var html = "";
-SCOPES.forEach(function (g) {
-html += '<optgroup label="' + esc(g.group) + '">';
-g.items.forEach(function (s) {
-html += '<option value="' + esc(s.value) + '">' + esc(s.label) + "</option>";
+// 初期選択は従来のセレクト初期値（先頭の範囲）と同じ1件だけにする。
+selectedScopes = {};
+if (SCOPES.length && SCOPES[0].items.length) selectedScopes[SCOPES[0].items[0].value] = 1;
+renderScopeList();
+updateScopeUI();
+$("btnClearScopes").addEventListener("click", function () {
+selectedScopes = {};
+updateScopeUI();
 });
-html += "</optgroup>";
-});
-$("scopeSel").innerHTML = html;
 var orderBtns = document.querySelectorAll(".orderBtn");
 for (var i = 0; i < orderBtns.length; i++) {
 (function (btn) {
